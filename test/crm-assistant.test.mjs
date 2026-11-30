@@ -28,6 +28,20 @@ test('consulta renovaciones por mes y año o fecha relativa, excluyendo bajas', 
   assert.deepEqual(resolverPeticion('Renovaciones próximos 1 días', datos).filas.map(f => f.id), ['luz', 'gas']);
 });
 
+test('interpreta la primera semana de diciembre como un intervalo de renovación del 1 al 7', () => {
+  const cartera = [...contratos,
+    { ...contratos[1], id: 'fin', fecha_renovacion: '2026-12-07' },
+    { ...contratos[1], id: 'fuera', fecha_renovacion: '2026-12-08' },
+    { ...contratos[1], id: 'otro año', fecha_renovacion: '2027-12-01' },
+  ];
+  const consulta = 'Contratos con vencimiento la primera semana de diciembre';
+  const respuesta = resolverPeticion(consulta, { ...datos, contratos: cartera });
+  assert.deepEqual(respuesta.filas.map(f => f.id), ['gas', 'fin']);
+  assert.match(respuesta.texto, /del 1 al 7 de diciembre de 2026/);
+  assert.deepEqual(resolverPeticion(consulta + ' de 2027', { ...datos, contratos: cartera }).filas.map(f => f.id), ['otro año']);
+  assert.deepEqual(resolverPeticion('Contratos que vencen la primera semana de diciembre', { ...datos, contratos: cartera, hoy: '2026-12-08' }).filas.map(f => f.id), ['otro año']);
+});
+
 test('prepara los formularios de alta sin elegir entre clientes o contratos ambiguos', () => {
   const respuesta = resolverPeticion('Crea un ticket para Ana María: Revisar Factura', datos);
   assert.equal(respuesta.filas.length, 2);

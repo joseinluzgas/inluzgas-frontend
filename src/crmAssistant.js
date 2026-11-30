@@ -2,6 +2,7 @@ export const ejemplosAsistente = [
   "Busca cliente Ana María Herrero",
   "Estado del contrato de Ana María Herrero",
   "Renovaciones de diciembre",
+  "Contratos con vencimiento la primera semana de diciembre",
   "Tickets abiertos",
   "Crea un ticket para Ana María Herrero: Revisar factura",
   "Alta de contrato para Ana María Herrero",
@@ -9,6 +10,7 @@ export const ejemplosAsistente = [
 ];
 
 const meses = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+const ordenSemanas = ['primera', 'segunda', 'tercera', 'cuarta', 'quinta'];
 const normalizar = (texto = '') => String(texto ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const coincide = (texto, consulta) => normalizar(consulta).split(/\s+/).every(palabra => normalizar(texto).includes(palabra));
 const limpiar = texto => texto.trim().replace(/[?!.]+$/, '').trim();
@@ -69,9 +71,28 @@ export function resolverPeticion(peticion, datos) {
     }));
   }
 
-  if (/^(?:las )?renovaciones\b/.test(texto)) {
+  if (/^(?:las )?renovaciones\b|^(?:los )?(?:contratos? (?:con (?:vencimiento|renovacion)|que (?:se )?(?:vence[n]?|caduca[n]?|renueva[n]?))|vencimientos?)\b/.test(texto)) {
     const mes = meses.findIndex(nombre => new RegExp(`\\b${nombre}\\b`).test(texto));
     const ano = texto.match(/\b20\d{2}\b/)?.[0];
+    const semana = texto.match(/\b(primera|segunda|tercera|cuarta|quinta) semana\b/)?.[1];
+    if (semana) {
+      if (mes < 0) return mensaje('Indica el mes de la semana que quieres consultar.');
+      const primerDia = ordenSemanas.indexOf(semana) * 7 + 1;
+      const anoActual = Number(datos.hoy.slice(0, 4));
+      const mesISO = String(mes + 1).padStart(2, '0');
+      const finDeSemana = year => Math.min(primerDia + 6, new Date(Date.UTC(year, mes + 1, 0)).getUTCDate());
+      const fechaISO = (year, day) => `${year}-${mesISO}-${String(day).padStart(2, '0')}`;
+      const anoPeriodo = ano ? Number(ano) : anoActual + Number(fechaISO(anoActual, finDeSemana(anoActual)) < datos.hoy);
+      const ultimoDia = finDeSemana(anoPeriodo);
+      if (primerDia > ultimoDia) return mensaje(`No hay quinta semana en ${meses[mes]} de ${anoPeriodo}.`);
+      const desde = fechaISO(anoPeriodo, primerDia);
+      const hasta = fechaISO(anoPeriodo, ultimoDia);
+      const filas = contratos.filter(ct => elegibleRenovacion(ct) && ct.fecha_renovacion >= desde && ct.fecha_renovacion <= hasta)
+        .sort((a, b) => a.fecha_renovacion.localeCompare(b.fecha_renovacion));
+      const periodo = `del ${primerDia} al ${ultimoDia} de ${meses[mes]} de ${anoPeriodo}`;
+      return filas.length ? listar(filas, `contratos con renovación ${periodo}`, filaContrato)
+        : mensaje(`No encontré contratos con renovación ${periodo}.`);
+    }
     const dias = texto.match(/\b(\d{1,3}) dias?\b/)?.[1];
     const vencidas = /\bvencid[ao]s?\b/.test(texto);
     const limite = new Date(`${datos.hoy}T00:00:00Z`);
