@@ -11,7 +11,7 @@ import {
   AlertTriangle, CheckCircle2, Clock, Send, RotateCcw, X, Zap, Flame,
   ChevronRight, Pencil, Ban, UserCog, Trash2, LogOut, LogIn, RefreshCw, Database,
   Mail, MessageCircle, CalendarClock, ArrowLeftRight, Copy, ChevronLeft,
-  Ticket, MessageSquarePlus, Upload, Paperclip
+  Ticket, MessageSquarePlus, Upload, Paperclip, Maximize2
 } from "lucide-react";
 
 /* ============================================================
@@ -3123,7 +3123,7 @@ function ModalNuevoProducto() {
  * NAV + APP
  * ============================================================ */
 function AsistenteCRM() {
-  const {yo,datos,setSel,setModal,botonSync}=useContext(Ctx);
+  const {yo,datos,ampliarAsistente}=useContext(Ctx);
   const [pregunta,setPregunta]=useState("");
   const [respuesta,setRespuesta]=useState(null);
   const [peticion,setPeticion]=useState("");
@@ -3205,16 +3205,6 @@ function AsistenteCRM() {
     }));
   };
 
-  const abrirAccion=accion=>{
-    if(accion.sincronizar){
-      const boton=botonSync.current;
-      if(boton?.disabled){setRespuesta({texto:"La actualización ya está en curso. Puedes seguir el progreso en el menú lateral."});return;}
-      boton?.click();
-      return;
-    }
-    setModal(accion.modal);
-  };
-
   return <section style={{borderTop:"1px solid rgba(255,255,255,.15)",margin:"10px 4px 14px",paddingTop:12,fontSize:12}} aria-label="Asistente CRM">
     <h2 style={{display:"flex",alignItems:"center",gap:6,margin:"0 0 8px",fontSize:14,color:"#fff"}}><MessageCircle size={15}/> Asistente CRM</h2>
     <form onSubmit={e=>{e.preventDefault();preguntar(pregunta);}}>
@@ -3235,16 +3225,39 @@ function AsistenteCRM() {
       <summary style={{cursor:"pointer"}}>Ejemplos</summary>
       <div style={{display:"grid",gap:4,marginTop:5}}>{[...ejemplos,"Cruza los CUPS del Excel con el CRM"].map(ejemplo=><button key={ejemplo} type="button" disabled={!!progreso} onClick={()=>{setPregunta(ejemplo);entrada.current?.focus();}} style={{font:"inherit",textAlign:"left",padding:4,background:"transparent",color:"#fff",border:"1px solid #526359",borderRadius:5,cursor:"pointer"}}>{ejemplo}</button>)}</div>
     </details>
-    {respuesta&&<Card style={{padding:9,marginTop:8,color:C.ink,maxHeight:"36vh",overflowY:"auto"}}>
+    {respuesta&&<Card style={{padding:9,marginTop:8,color:C.ink}}>
+      <div style={{maxHeight:"36vh",overflowY:"auto"}}>
+        <ResultadoAsistente peticion={peticion} respuesta={respuesta} lecturas={lecturas} compacto/>
+      </div>
+      <Btn kind="ghost" small onClick={()=>ampliarAsistente({peticion,respuesta,lecturas})} style={{width:"100%",justifyContent:"center",marginTop:8}}>
+        <Maximize2 size={13}/> Ampliar resultado
+      </Btn>
+    </Card>}
+  </section>;
+}
+
+function ResultadoAsistente({peticion,respuesta,lecturas,compacto=false}) {
+  const {setSel,setModal,botonSync}=useContext(Ctx);
+  const [aviso,setAviso]=useState("");
+  const abrirAccion=accion=>{
+    if(!accion.sincronizar){setModal(accion.modal);return;}
+    const boton=botonSync.current;
+    if(boton?.disabled){setAviso("La actualización ya está en curso. Puedes seguir el progreso en el menú lateral.");return;}
+    setAviso("");
+    boton?.click();
+  };
+
+  return <>
       <div style={{fontSize:13,color:C.mut,overflowWrap:"anywhere"}}>{peticion}</div>
-      <p aria-live="polite" style={{fontWeight:700,margin:"8px 0"}}>{respuesta.texto}</p>
-      {respuesta.accion&&<Btn small onClick={()=>abrirAccion(respuesta.accion)}>{respuesta.accion.etiqueta}</Btn>}
+      <p aria-live="polite" style={{fontWeight:700,margin:"8px 0",fontSize:compacto?12:17}}>{respuesta.texto}</p>
+      {respuesta.accion&&<Btn small={compacto} onClick={()=>abrirAccion(respuesta.accion)}>{respuesta.accion.etiqueta}</Btn>}
+      {respuesta.accion?.sincronizar&&aviso&&<p role="status">{aviso}</p>}
       {lecturas.map((lectura,i)=><details key={i} style={{borderTop:"1px solid "+C.line,padding:"6px 0",overflowWrap:"anywhere"}}>
         <summary style={{cursor:"pointer"}}>{lectura.nombre}{lectura.error?" · error":` · ${lectura.cups.length} CUPS · ${lectura.fechas.length} fechas`}</summary>
         {lectura.error?<p>{lectura.error}</p>:<>
           <p>{lectura.resumen.join(" · ")}</p>
-          {!!lectura.cups.length&&<p>CUPS: {lectura.cups.slice(0,12).join(", ")}{lectura.cups.length>12?"…":""}</p>}
-          {!!lectura.fechas.length&&<p>Fechas: {lectura.fechas.slice(0,12).map(fmtF).join(", ")}{lectura.fechas.length>12?"…":""}</p>}
+          {!!lectura.cups.length&&<p>CUPS: {(compacto?lectura.cups.slice(0,12):lectura.cups).join(", ")}{compacto&&lectura.cups.length>12?"…":""}</p>}
+          {!!lectura.fechas.length&&<p>Fechas: {(compacto?lectura.fechas.slice(0,12):lectura.fechas).map(fmtF).join(", ")}{compacto&&lectura.fechas.length>12?"…":""}</p>}
           {lectura.texto&&<p style={{whiteSpace:"pre-wrap"}}>{lectura.texto}</p>}
         </>}
       </details>)}
@@ -3255,8 +3268,13 @@ function AsistenteCRM() {
           {fila.accion&&<Btn small onClick={()=>abrirAccion(fila.accion)}>{fila.accion.etiqueta}</Btn>}
         </div>
       </div>)}
-    </Card>}
-  </section>;
+  </>;
+}
+
+function VistaResultadoAsistente() {
+  const {resultadoAsistente}=useContext(Ctx);
+  if(!resultadoAsistente)return null;
+  return <Card style={{padding:24}}><ResultadoAsistente {...resultadoAsistente}/></Card>;
 }
 
 const NAV=[
@@ -3270,8 +3288,8 @@ const NAV=[
   {id:"usuarios",     label:"Usuarios",      icon:UserCog},
   {id:"integraciones",label:"Integraciones", icon:Plug},
 ];
-const TITULOS={dashboard:"Panel de control",clientes:"Clientes",contratos:"Contratos",renovaciones:"Renovaciones",tickets:"Tickets",catalogo:"Catálogo",liquidaciones:"Liquidaciones",usuarios:"Red comercial",integraciones:"Integraciones"};
-const VISTAS={dashboard:Dashboard,clientes:Clientes,contratos:Contratos,renovaciones:Renovaciones,tickets:Tickets,catalogo:Catalogo,liquidaciones:Liquidaciones,usuarios:VistaUsuarios,integraciones:Integraciones};
+const TITULOS={dashboard:"Panel de control",clientes:"Clientes",contratos:"Contratos",renovaciones:"Renovaciones",tickets:"Tickets",catalogo:"Catálogo",liquidaciones:"Liquidaciones",usuarios:"Red comercial",integraciones:"Integraciones",resultadoAsistente:"Resultado del Asistente CRM"};
+const VISTAS={dashboard:Dashboard,clientes:Clientes,contratos:Contratos,renovaciones:Renovaciones,tickets:Tickets,catalogo:Catalogo,liquidaciones:Liquidaciones,usuarios:VistaUsuarios,integraciones:Integraciones,resultadoAsistente:VistaResultadoAsistente};
 function ModalTramos() {
   const {datos,recargar,modal,setModal}=useContext(Ctx);
   const prod=datos.productos.find(p=>p.id===modal.prodId);
@@ -3590,6 +3608,7 @@ export default function App() {
   const [yo,       setYo]      = useState(null);
   const [datos,    setDatos]   = useState(null);
   const [vista,    setVista]   = useState("dashboard");
+  const [resultadoAsistente,setResultadoAsistente]=useState(null);
   const [sel,      setSel]     = useState(null);
   const [modal,    setModal]   = useState(null);
   const [cargando, setCargando]= useState(false);
@@ -3618,7 +3637,13 @@ export default function App() {
     await cargar();
   };
 
-  const logout = () => { setYo(null); setDatos(null); };
+  const logout = () => { setYo(null); setDatos(null); setResultadoAsistente(null); setVista("dashboard"); setSel(null); setModal(null); };
+
+  const ampliarAsistente = resultado => {
+    setResultadoAsistente(resultado);
+    setSel(null);
+    setVista("resultadoAsistente");
+  };
 
   if (!yo) return <Login onLogin={handleLogin}/>;
 
@@ -3644,7 +3669,7 @@ export default function App() {
 
   const VistaActiva=sel?.tipo==="ticket"?()=><TicketDetalle id={sel.id} volver={()=>setSel(null)}/>:sel?.tipo==="contrato"?()=><ContratoDetalle id={sel.id} volver={()=>setSel(null)}/>:sel?.tipo==="cliente"?()=><ClienteDetalle id={sel.id}/>:sel?.tipo==="liq"?()=><LiqDetalle id={sel.id}/>:VISTAS[vista];
   const ModalActivo=modal?MODALES[modal.t]:null;
-  const ctx={yo,datos,recargar,setSel,setModal,modal,botonSync};
+  const ctx={yo,datos,recargar,setSel,setModal,modal,botonSync,ampliarAsistente,resultadoAsistente};
 
   return (
     <Ctx.Provider value={ctx}>
