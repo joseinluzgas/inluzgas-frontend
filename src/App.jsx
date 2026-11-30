@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useContext, createContext, useMemo, useRef } from "react";
+import { ejemplosAsistente, resolverPeticion } from "./crmAssistant.js";
+import { cruzarAdjuntos, leerAdjunto, tiposAdjuntos, validarAdjunto } from "./crmAttachments.js";
 import {
   cumpleFiltrosContrato,
   normalizarEstadoContrato,
@@ -9,7 +11,7 @@ import {
   AlertTriangle, CheckCircle2, Clock, Send, RotateCcw, X, Zap, Flame,
   ChevronRight, Pencil, Ban, UserCog, Trash2, LogOut, LogIn, RefreshCw, Database,
   Mail, MessageCircle, CalendarClock, ArrowLeftRight, Copy, ChevronLeft,
-  Ticket, MessageSquarePlus, Upload
+  Ticket, MessageSquarePlus, Upload, Paperclip
 } from "lucide-react";
 
 /* ============================================================
@@ -1885,7 +1887,7 @@ function Integraciones() {
   );
 }
 
-function BotonActualizarEstados() {
+function BotonActualizarEstados({referencia}) {
   const {yo,datos,recargar}=useContext(Ctx);
   const [ejecutando,setEjecutando]=useState(false);
   const [progreso,setProgreso]=useState({paso:0,total:0,nombre:"",fase:""});
@@ -1953,7 +1955,7 @@ function BotonActualizarEstados() {
     ?"ACTUALIZANDO ESTADOS"
     :"ACTUALIZAR ESTADOS";
   return <div style={{marginBottom:12}}>
-    <button onClick={actualizar} disabled={ejecutando} title={ejecutando?progreso.fase+" · "+progreso.nombre:"Actualizar contratos y estados de todas las integraciones"}
+    <button ref={referencia} onClick={actualizar} disabled={ejecutando} title={ejecutando?progreso.fase+" · "+progreso.nombre:"Actualizar contratos y estados de todas las integraciones"}
       style={{width:"100%",minHeight:54,display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 8px",
         borderRadius:10,border:"1px solid rgba(255,214,92,.65)",cursor:ejecutando?"wait":"pointer",fontFamily:FONT,fontSize:15,fontWeight:800,
         letterSpacing:.2,textAlign:"center",color:"#172018",background:ejecutando?"#E8C85D":"linear-gradient(135deg,#F4C84B,#FFE38A)",
@@ -2550,8 +2552,8 @@ function Renovaciones() {
  * MODALES
  * ============================================================ */
 function ModalNuevoCliente() {
-  const {yo,datos,recargar,setModal}=useContext(Ctx);
-  const [f,setF]=useState({tipo_titular:"empresa",cif:"",razon_social:"",contacto:"",ape1:"",ape2:"",representante:"",dni_representante:"",telefono:"",telefono2:"",email:"",tipo_via:"Calle",direccion:"",numero:"",planta:"",letra:"",aclarador:"",codpostal:"",provincia:"",localidad:"",observaciones:"",comercial_id:yo?.id||""});
+  const {yo,datos,recargar,setModal,modal}=useContext(Ctx);
+  const [f,setF]=useState({tipo_titular:"empresa",cif:"",razon_social:modal?.nombreInicial||"",contacto:"",ape1:"",ape2:"",representante:"",dni_representante:"",telefono:"",telefono2:"",email:"",tipo_via:"Calle",direccion:"",numero:"",planta:"",letra:"",aclarador:"",codpostal:"",provincia:"",localidad:"",observaciones:"",comercial_id:yo?.id||""});
   const [errDoc,setErrDoc]=useState("");
   const [munis,setMunis]=useState([]);
   const [cargandoCP,setCargandoCP]=useState(false);
@@ -2647,7 +2649,7 @@ function ModalNuevoContrato() {
   const clientesV=datos.clientes.filter(c=>can.verTodasLiq(yo)||c.comercial_id===yo?.id);
   const [tipo,setTipo]=useState("luz");
   const [f,setF]=useState({
-    cliente_id:modal.clienteId||clientesV[0]?.id||"",
+    cliente_id:modal.clienteId||(modal.abiertoDesdeAsistente?"":clientesV[0]?.id)||"",
     comercializadora_luz:"",producto_luz:"",cups_luz:"",tiposol_luz:"C1",comision_prevista_luz:"",
     potencia_p1:"",potencia_p2:"",potencia_p3:"",potencia_p4:"",potencia_p5:"",potencia_p6:"",
     comercializadora_gas:"",producto_gas:"",cups_gas:"",tiposol_gas:"C1",comision_prevista_gas:"",
@@ -2698,7 +2700,7 @@ function ModalNuevoContrato() {
       <Sec label="Tipo de suministro"/>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
         <Field label="Suministro"><Sel value={tipo} onChange={e=>setTipo(e.target.value)}><option value="luz">⚡ Luz</option><option value="gas">🔥 Gas</option><option value="dual">⚡🔥 Dual (Luz + Gas)</option></Sel></Field>
-        <Field label="Cliente"><Sel value={f.cliente_id} onChange={e=>setF({...f,cliente_id:e.target.value})} disabled={!!modal.clienteId}>{clientesV.map(c=><option key={c.id} value={c.id}>{c.razon_social}</option>)}</Sel></Field>
+        <Field label="Cliente"><Sel value={f.cliente_id} onChange={e=>setF({...f,cliente_id:e.target.value})} disabled={!!modal.clienteId}>{modal.abiertoDesdeAsistente&&!modal.clienteId&&<option value="">Seleccionar cliente</option>}{clientesV.map(c=><option key={c.id} value={c.id}>{c.razon_social}</option>)}</Sel></Field>
       </div>
       {cl&&<div style={{fontSize:12,color:C.ink,marginBottom:8,padding:"6px 10px",background:C.infoBg,borderRadius:6,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}><span style={{color:C.mut}}>{cl.cif||cl.nif}</span><TelWhatsapp tel={cl.telefono} fontSize={12}/><EmailLink email={cl.email} fontSize={12}/></div>}
 
@@ -2763,7 +2765,8 @@ function ModalNuevoContrato() {
       </div>
       <Field label="Observaciones"><Input value={f.observaciones} onChange={e=>setF({...f,observaciones:e.target.value})}/></Field>
       <Btn disabled={
-        (esLuz&&(!f.cups_luz||!prIdLuz))
+        !f.cliente_id
+        ||(esLuz&&(!f.cups_luz||!prIdLuz))
         ||(esGas&&(!f.cups_gas||!prIdGas))
         ||(esLuz&&f.cups_luz&&!validarCUPS(f.cups_luz))
         ||(esGas&&f.cups_gas&&!validarCUPS(f.cups_gas))
@@ -3119,6 +3122,143 @@ function ModalNuevoProducto() {
 /* ============================================================
  * NAV + APP
  * ============================================================ */
+function AsistenteCRM() {
+  const {yo,datos,setSel,setModal,botonSync}=useContext(Ctx);
+  const [pregunta,setPregunta]=useState("");
+  const [respuesta,setRespuesta]=useState(null);
+  const [peticion,setPeticion]=useState("");
+  const [archivos,setArchivos]=useState([]);
+  const [aviso,setAviso]=useState("");
+  const [progreso,setProgreso]=useState("");
+  const [lecturas,setLecturas]=useState([]);
+  const entrada=useRef(null);
+  const selector=useRef(null);
+  const ocupado=useRef(false);
+  const accesoGlobal=can.verTodosTickets(yo);
+  const ejemplos=[...ejemplosAsistente,"Alta de cliente",...(can.actualizarEstados(yo)?["Actualizar estados"]:[])];
+
+  const adjuntar=evento=>{
+    const elegidos=Array.from(evento.target.files||[]);
+    evento.target.value="";
+    const siguientes=[...archivos];
+    const errores=[];
+    for(const archivo of elegidos){
+      const error=validarAdjunto(archivo);
+      if(error){errores.push(`${archivo.name}: ${error}`);continue;}
+      if(siguientes.some(a=>a.name===archivo.name&&a.size===archivo.size&&a.lastModified===archivo.lastModified))continue;
+      if(siguientes.length===4){errores.push("Puedes adjuntar hasta cuatro archivos por consulta.");break;}
+      siguientes.push(archivo);
+    }
+    setArchivos(siguientes);
+    setAviso(errores.join(" "));
+  };
+
+  const preguntar=async texto=>{
+    if(ocupado.current||(!texto.trim()&&!archivos.length))return;
+    const clientes=datos.clientes.filter(c=>accesoGlobal||c.comercial_id===yo.id);
+    const todosLosNombres=new Map(datos.clientes.map(c=>[c.id,c.razon_social]));
+    const clientesPorId=new Map(datos.clientes.map(c=>[c.id,c]));
+    const contratos=contratosActuales(datos.contratos).filter(ct=>accesoGlobal||(
+      Object.hasOwn(ct,"comercial_cartera_id")?ct.comercial_cartera_id:clientesPorId.get(ct.cliente_id)?.comercial_id
+    )===yo.id);
+    const tickets=(datos.tickets||[]).filter(t=>accesoGlobal||t.creado_por===yo.id);
+    const hoyMadrid=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Madrid",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const nombreCliente=id=>todosLosNombres.get(id)||"Sin cliente";
+    const estadoContrato=ct=>ESTADOS[normalizarEstado(ct.estado)]?.label||ct.estado;
+    setPeticion(texto.trim()||"Analizar adjuntos");
+    setPregunta("");
+    setAviso("");
+    setLecturas([]);
+    if(archivos.length){
+      ocupado.current=true;
+      setRespuesta(null);
+      try{
+        const lecturas=[];
+        for(const [i,archivo] of archivos.entries()){
+          const fase=`Leyendo archivo ${i+1} de ${archivos.length}`;
+          setProgreso(fase);
+          try{
+            const lectura=await leerAdjunto(archivo,porcentaje=>setProgreso(`${fase} · ${porcentaje}%`));
+            lecturas.push({nombre:archivo.name,...lectura});
+          }catch{
+            lecturas.push({nombre:archivo.name,error:"No se pudo leer. Comprueba el formato y que el archivo pueda abrirse."});
+          }
+        }
+        setLecturas(lecturas);
+        const leidos=lecturas.filter(a=>!a.error);
+        const accionCruzar=/\b(cruza\w*|crm|renov\w*|estado\w*|busca\w*|contratos)\b/i.test(texto);
+        setRespuesta(accionCruzar&&leidos.length
+          ?cruzarAdjuntos(leidos,contratos,clientes,nombreCliente,estadoContrato,/\brenov/i.test(texto))
+          :{texto:leidos.length?`Archivos interpretados: ${leidos.length} de ${lecturas.length}.`:'No se pudo interpretar ningún archivo.'});
+        if(leidos.length) setArchivos(archivos.filter((_,i)=>lecturas[i].error));
+      }finally{
+        ocupado.current=false;
+        setProgreso("");
+      }
+      return;
+    }
+    setRespuesta(resolverPeticion(texto,{
+      clientes,contratos,tickets,hoy:hoyMadrid,
+      puedeSincronizar:can.actualizarEstados(yo),
+      nombreCliente,estadoContrato,
+      elegibleRenovacion:ct=>Boolean(ct.fecha_renovacion)&&["activado","pdte_renovar"].includes(normalizarEstado(ct.estado)),
+    }));
+  };
+
+  const abrirAccion=accion=>{
+    if(accion.sincronizar){
+      const boton=botonSync.current;
+      if(boton?.disabled){setRespuesta({texto:"La actualización ya está en curso. Puedes seguir el progreso en el menú lateral."});return;}
+      boton?.click();
+      return;
+    }
+    setModal(accion.modal);
+  };
+
+  return <section style={{borderTop:"1px solid rgba(255,255,255,.15)",margin:"10px 4px 14px",paddingTop:12,fontSize:12}} aria-label="Asistente CRM">
+    <h2 style={{display:"flex",alignItems:"center",gap:6,margin:"0 0 8px",fontSize:14,color:"#fff"}}><MessageCircle size={15}/> Asistente CRM</h2>
+    <form onSubmit={e=>{e.preventDefault();preguntar(pregunta);}}>
+      <textarea ref={entrada} aria-label="Petición para el asistente" placeholder="Escribe una tarea o consulta…" maxLength={400} rows={3} value={pregunta} onChange={e=>setPregunta(e.target.value)} disabled={!!progreso} style={{width:"100%",minHeight:62,resize:"vertical",font:"inherit",padding:8,border:"1px solid "+C.line,borderRadius:8}}/>
+      <input ref={selector} type="file" accept={tiposAdjuntos} multiple hidden onChange={adjuntar}/>
+      {archivos.map((archivo,i)=><div key={`${archivo.name}-${archivo.lastModified}`} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:4,marginTop:5}}>
+        <span style={{overflowWrap:"anywhere"}}>{archivo.name}</span>
+        <button type="button" aria-label={`Quitar ${archivo.name}`} disabled={!!progreso} onClick={()=>setArchivos(archivos.filter((_,j)=>i!==j))} style={{color:"inherit",background:"transparent",border:0,cursor:"pointer"}}><X size={13}/></button>
+      </div>)}
+      <div style={{display:"flex",justifyContent:"space-between",gap:4,marginTop:6}}>
+        <button type="button" disabled={!!progreso} onClick={()=>selector.current?.click()} title="Adjuntar Excel o imágenes (hasta 10 MB cada archivo)" style={{display:"flex",alignItems:"center",gap:4,font:"inherit",padding:"5px 6px",border:"1px solid #84958a",borderRadius:6,background:"transparent",color:"#fff",cursor:"pointer"}}><Paperclip size={13}/> Adjuntar</button>
+        <button type="submit" disabled={!!progreso||(!pregunta.trim()&&!archivos.length)} style={{font:"inherit",fontWeight:700,border:0,borderRadius:6,padding:"5px 10px",background:"#D4EDDA",color:C.side,cursor:"pointer",opacity:progreso||(!pregunta.trim()&&!archivos.length)?.5:1}}>Enviar</button>
+      </div>
+      {aviso&&<p role="alert" style={{color:"#FFD7A8",overflowWrap:"anywhere"}}>{aviso}</p>}
+      {progreso&&<p role="status">{progreso}</p>}
+    </form>
+    <details style={{marginTop:8}}>
+      <summary style={{cursor:"pointer"}}>Ejemplos</summary>
+      <div style={{display:"grid",gap:4,marginTop:5}}>{[...ejemplos,"Cruza los CUPS del Excel con el CRM"].map(ejemplo=><button key={ejemplo} type="button" disabled={!!progreso} onClick={()=>{setPregunta(ejemplo);entrada.current?.focus();}} style={{font:"inherit",textAlign:"left",padding:4,background:"transparent",color:"#fff",border:"1px solid #526359",borderRadius:5,cursor:"pointer"}}>{ejemplo}</button>)}</div>
+    </details>
+    {respuesta&&<Card style={{padding:9,marginTop:8,color:C.ink,maxHeight:"36vh",overflowY:"auto"}}>
+      <div style={{fontSize:13,color:C.mut,overflowWrap:"anywhere"}}>{peticion}</div>
+      <p aria-live="polite" style={{fontWeight:700,margin:"8px 0"}}>{respuesta.texto}</p>
+      {respuesta.accion&&<Btn small onClick={()=>abrirAccion(respuesta.accion)}>{respuesta.accion.etiqueta}</Btn>}
+      {lecturas.map((lectura,i)=><details key={i} style={{borderTop:"1px solid "+C.line,padding:"6px 0",overflowWrap:"anywhere"}}>
+        <summary style={{cursor:"pointer"}}>{lectura.nombre}{lectura.error?" · error":` · ${lectura.cups.length} CUPS · ${lectura.fechas.length} fechas`}</summary>
+        {lectura.error?<p>{lectura.error}</p>:<>
+          <p>{lectura.resumen.join(" · ")}</p>
+          {!!lectura.cups.length&&<p>CUPS: {lectura.cups.slice(0,12).join(", ")}{lectura.cups.length>12?"…":""}</p>}
+          {!!lectura.fechas.length&&<p>Fechas: {lectura.fechas.slice(0,12).map(fmtF).join(", ")}{lectura.fechas.length>12?"…":""}</p>}
+          {lectura.texto&&<p style={{whiteSpace:"pre-wrap"}}>{lectura.texto}</p>}
+        </>}
+      </details>)}
+      {respuesta.filas?.map(fila=><div key={fila.id} style={{borderTop:"1px solid "+C.line,padding:"10px 0",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
+        <div style={{minWidth:0,overflowWrap:"anywhere"}}><strong>{fila.nombre}</strong><div style={{color:C.mut,fontSize:12}}>{[fila.detalle,fila.estado,fila.fecha&&"Renovación "+fmtF(fila.fecha)].filter(Boolean).join(" · ")}</div></div>
+        <div style={{display:"flex",gap:6}}>
+          <Btn kind="ghost" small onClick={()=>setSel({tipo:fila.tipo,id:fila.id})}>Abrir ficha</Btn>
+          {fila.accion&&<Btn small onClick={()=>abrirAccion(fila.accion)}>{fila.accion.etiqueta}</Btn>}
+        </div>
+      </div>)}
+    </Card>}
+  </section>;
+}
+
 const NAV=[
   {id:"dashboard",    label:"Panel",        icon:LayoutDashboard},
   {id:"clientes",     label:"Clientes",      icon:Users},
@@ -3335,16 +3475,20 @@ function ModalRenovar() {
 }
 
 function ModalNuevoTicket() {
-  const {yo,datos,recargar,setModal,setSel}=useContext(Ctx);
-  const [f,setF]=useState({cliente_id:"",cliente_texto:"",contrato_id:"",cups_texto:"",asunto:"",observaciones:"",prioridad:"media",esClienteNuevo:false,esCupsNuevo:false});
+  const {yo,datos,recargar,setModal,setSel,modal}=useContext(Ctx);
+  const [f,setF]=useState({cliente_id:modal?.clienteId||"",cliente_texto:"",contrato_id:"",cups_texto:"",asunto:modal?.asunto||"",observaciones:"",prioridad:"media",esClienteNuevo:false,esCupsNuevo:false});
   const [busqCli,setBusqCli]=useState("");
   const [guardando,setGuardando]=useState(false);
 
-  const clientesFiltrados=datos.clientes.filter(c=>
-    !busqCli||((c.razon_social||"")+(c.cif||"")+(c.nif||"")).toLowerCase().includes(busqCli.toLowerCase())
+  const clientesPermitidos=datos.clientes.filter(c=>!modal?.abiertoDesdeAsistente||can.verTodosTickets(yo)||c.comercial_id===yo.id);
+  const clientesFiltrados=clientesPermitidos.filter(c=>
+    c.id!==f.cliente_id&&(!busqCli||((c.razon_social||"")+(c.cif||"")+(c.nif||"")).toLowerCase().includes(busqCli.toLowerCase()))
   ).slice(0,50);
+  const clienteElegido=clientesPermitidos.find(c=>c.id===f.cliente_id);
+  if(clienteElegido) clientesFiltrados.unshift(clienteElegido);
 
-  const contratos_del_cliente=f.cliente_id?contratosActuales(datos.contratos).filter(c=>c.cliente_id===f.cliente_id):[];
+  const contratos_del_cliente=f.cliente_id?contratosActuales(datos.contratos).filter(c=>c.cliente_id===f.cliente_id&&
+    (!modal?.abiertoDesdeAsistente||can.verTodosTickets(yo)||comercialCarteraId(c,datos)===yo.id)):[];
 
   const guardar=async()=>{
     if(!f.asunto.trim()){alert("El asunto es obligatorio");return;}
@@ -3450,6 +3594,7 @@ export default function App() {
   const [modal,    setModal]   = useState(null);
   const [cargando, setCargando]= useState(false);
   const [error,    setError]   = useState(null);
+  const botonSync = useRef(null);
 
   const cargar = async () => {
     setCargando(true); setError(null);
@@ -3499,7 +3644,7 @@ export default function App() {
 
   const VistaActiva=sel?.tipo==="ticket"?()=><TicketDetalle id={sel.id} volver={()=>setSel(null)}/>:sel?.tipo==="contrato"?()=><ContratoDetalle id={sel.id} volver={()=>setSel(null)}/>:sel?.tipo==="cliente"?()=><ClienteDetalle id={sel.id}/>:sel?.tipo==="liq"?()=><LiqDetalle id={sel.id}/>:VISTAS[vista];
   const ModalActivo=modal?MODALES[modal.t]:null;
-  const ctx={yo,datos,recargar,setSel,setModal,modal};
+  const ctx={yo,datos,recargar,setSel,setModal,modal,botonSync};
 
   return (
     <Ctx.Provider value={ctx}>
@@ -3511,11 +3656,12 @@ export default function App() {
             <div style={{fontSize:11,color:"#7E8C84",marginTop:2}}>CRM · Asesoría energética</div>
           </div>
           <nav style={{flex:1,padding:"0 8px"}}>
-            <BotonActualizarEstados/>
+            <BotonActualizarEstados referencia={botonSync}/>
             {NAV.map(n=>{
               const act=vista===n.id&&!sel;
               return <button key={n.id} onClick={()=>{setVista(n.id);setSel(null);}} style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"8px 12px",borderRadius:8,marginBottom:2,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:act?"rgba(255,255,255,.09)":"transparent",color:act?"#fff":C.sideInk}}><n.icon size={15}/> {n.label}</button>;
             })}
+            <AsistenteCRM/>
           </nav>
           <div style={{padding:"12px 12px 16px",borderTop:"1px solid rgba(255,255,255,.07)"}}>
             <div style={{fontSize:12,fontWeight:600,color:"#C8D2CB",marginBottom:2}}>{yo.nombre}</div>
